@@ -2,57 +2,16 @@ import SwiftUI
 
 public struct ReconConfigListView: View {
     
-    let recon: Recon
-    
-    @State var selectedProvider: String
-    @State var searchText: String = ""
-    @State private var overridesVersion: Int = 0
-    @State private var displayedKeys: [any ReconConfigKey] = []
+    @State private var viewModel: ReconConfigListViewModel
     
     let authorised: Bool
     
-    var provider: (any ReconRemoteConfigProvider)? {
-        recon.remoteConfigProviders.first(where: { $0.title == selectedProvider })
-    }
-    
-    public init(recon: Recon = .shared, authorised: Bool = true) {
-        self.recon = recon
+    public init(
+        recon: Recon = .shared,
+        authorised: Bool = true
+    ) {
+        _viewModel = State(initialValue: ReconConfigListViewModel(recon: recon))
         self.authorised = authorised
-        if let firstProvider = recon.remoteConfigProviders.first {
-            self.selectedProvider = firstProvider.title
-        } else {
-            self.selectedProvider = ""
-        }
-    }
-
-    func sortedKeys(matching searchText: String) -> [any ReconConfigKey] {
-        guard let provider else {
-            return []
-        }
-
-        let filtered: [any ReconConfigKey] = searchText.isEmpty
-            ? provider.allKeys
-            : provider.allKeys.filter { matches($0, searchText: searchText) }
-
-        // Prefer overriden flags to appear at the top, and then sort by Alphabetical order.
-        return filtered.sorted { lhs, rhs in
-            let lhsOverridden = provider.anySource(for: lhs) == .override
-            let rhsOverridden = provider.anySource(for: rhs) == .override
-            if lhsOverridden != rhsOverridden {
-                return lhsOverridden
-            }
-            return lhs.rawKey < rhs.rawKey
-        }
-    }
-
-    /// Matches the search text against both the raw key and its camelCase in-code name, ignoring case.
-    func matches(_ key: any ReconConfigKey, searchText: String) -> Bool {
-        key.rawKey.localizedCaseInsensitiveContains(searchText)
-        || key.caseName.localizedCaseInsensitiveContains(searchText)
-    }
-
-    func refreshOrder() {
-        displayedKeys = sortedKeys(matching: searchText)
     }
 
     public var body: some View {
@@ -67,14 +26,13 @@ public struct ReconConfigListView: View {
                 }
                 .frame(height: 20)
                 .listRowBackground(EmptyView())
-                ForEach(displayedKeys, id: \.rawKey) { key in
-                    RemoteConfigListRow(key: key, provider: provider, refreshTrigger: overridesVersion)
+                ForEach(viewModel.displayedKeys, id: \.rawKey) { key in
+                    RemoteConfigListRow(key: key, provider: viewModel.provider, refreshTrigger: viewModel.overridesVersion)
                         .disabled(authorised == false)
                         .swipeActions {
-                            if authorised && provider?.anySource(for: key) == .override {
+                            if authorised && viewModel.provider?.anySource(for: key) == .override {
                                 Button {
-                                    provider?.removeOverride(for: key, in: .shared)
-                                    overridesVersion += 1
+                                    viewModel.removeOverride(for: key)
                                 } label: {
                                     Label("Remove\nOverride", systemImage: "xmark")
                                 }
@@ -95,9 +53,7 @@ public struct ReconConfigListView: View {
                 .listRowBackground(EmptyView())
             }
             .refreshable {
-                await provider?.refresh()
-                overridesVersion += 1
-                refreshOrder()
+                await viewModel.refreshProvider()
             }
             .listSectionSpacing(10)
             .listSectionSpacing(.compact)
@@ -108,8 +64,8 @@ public struct ReconConfigListView: View {
                 Color.clear.frame(height: 50)
                     .background(.ultraThinMaterial)
                     .padding(.top, -10)
-                Picker("Provider", selection: $selectedProvider) {
-                    ForEach(Array(Set(recon.remoteConfigProviders.map { $0.title })).sorted(), id: \.self) { title in
+                Picker("Provider", selection: $viewModel.selectedProvider) {
+                    ForEach(viewModel.providerTitles, id: \.self) { title in
                         Text(title).tag(title)
                     }
                 }
@@ -119,18 +75,18 @@ public struct ReconConfigListView: View {
                 .padding([.horizontal])
             }
         }
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always))
+        .searchable(text: $viewModel.searchText, placement: .navigationBarDrawer(displayMode: .always))
         .textInputAutocapitalization(.never)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .onAppear {
-            refreshOrder()
+            viewModel.refreshOrder()
         }
-        .onChange(of: searchText) { _, _ in
-            refreshOrder()
+        .onChange(of: viewModel.searchText) { _, _ in
+            viewModel.refreshOrder()
         }
-        .onChange(of: selectedProvider) { _, _ in
-            refreshOrder()
+        .onChange(of: viewModel.selectedProvider) { _, _ in
+            viewModel.refreshOrder()
         }
     }
 }
