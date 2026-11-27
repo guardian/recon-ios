@@ -9,3 +9,14 @@ public protocol ReconConfigKey: Sendable {
 extension ReconConfigKey where Self: RawRepresentable, RawValue == String {
     public var rawKey: String { rawValue }
 }
+
+// MARK: - camelCase name
+
+extension ReconConfigKey {
+    /// The camelCase in-code name for the snake_case `rawKey`.
+    var caseName: String {
+        let parts = rawKey.split(separator: "_")
+        guard let first = parts.first else { return "" }
+        return parts.dropFirst().reduce(String(first)) { $0 + $1.prefix(1).uppercased() + $1.dropFirst() }
+    }
+}

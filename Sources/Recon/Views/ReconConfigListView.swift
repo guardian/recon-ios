@@ -24,14 +24,20 @@ public struct ReconConfigListView: View {
             self.selectedProvider = ""
         }
     }
-    
+
     func sortedKeys(matching searchText: String) -> [any ReconConfigKey] {
-        let filtered: [any ReconConfigKey] = searchText.isEmpty ? (provider?.allKeys ?? []) : (provider?.allKeys.filter({ $0.rawKey.contains(searchText) }) ?? [])
-        
+        guard let provider else {
+            return []
+        }
+
+        let filtered: [any ReconConfigKey] = searchText.isEmpty
+            ? provider.allKeys
+            : provider.allKeys.filter { matches($0, searchText: searchText) }
+
         // Prefer overriden flags to appear at the top, and then sort by Alphabetical order.
         return filtered.sorted { lhs, rhs in
-            let lhsOverridden = provider?.anySource(for: lhs) == .override
-            let rhsOverridden = provider?.anySource(for: rhs) == .override
+            let lhsOverridden = provider.anySource(for: lhs) == .override
+            let rhsOverridden = provider.anySource(for: rhs) == .override
             if lhsOverridden != rhsOverridden {
                 return lhsOverridden
             }
@@ -39,10 +45,16 @@ public struct ReconConfigListView: View {
         }
     }
 
+    /// Matches the search text against both the raw key and its camelCase in-code name, ignoring case.
+    func matches(_ key: any ReconConfigKey, searchText: String) -> Bool {
+        key.rawKey.localizedCaseInsensitiveContains(searchText)
+        || key.caseName.localizedCaseInsensitiveContains(searchText)
+    }
+
     func refreshOrder() {
         displayedKeys = sortedKeys(matching: searchText)
     }
-    
+
     public var body: some View {
         VStack {
             List {
@@ -123,6 +135,8 @@ public struct ReconConfigListView: View {
     }
 }
 
+// MARK: - RemoteConfigListRow
+
 struct RemoteConfigListRow: View {
     
     let key: any ReconConfigKey
@@ -140,7 +154,7 @@ struct RemoteConfigListRow: View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 5) {
-                    Text(".\(caseName(for: key.rawKey))")
+                    Text(".\(key.caseName)")
                         .font(.system(size: 15))
                         .bold()
                         .lineLimit(1)
@@ -222,13 +236,9 @@ struct RemoteConfigListRow: View {
                     .opacity(source == .override ? 1.0 : 0.1)
             }
     }
-    
-    func caseName(for key: String) -> String {
-        let parts = key.split(separator: "_")
-        guard let first = parts.first else { return "" }
-        return parts.dropFirst().reduce(String(first)) { $0 + $1.prefix(1).uppercased() + $1.dropFirst() }
-    }
 }
+
+// MARK: - Previews
 
 fileprivate struct PreviewConfigProvider: ReconRemoteConfigProvider {
     
