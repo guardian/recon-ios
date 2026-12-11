@@ -35,7 +35,7 @@ class ReconConfigListViewModel {
     }
 
     func removeOverride(for key: any ReconConfigKey) {
-        provider?.removeOverride(for: key, in: .shared)
+        provider?.removeOverride(for: key, in: recon)
         overridesVersion += 1
     }
 
@@ -53,8 +53,8 @@ class ReconConfigListViewModel {
 
         // Prefer overriden flags to appear at the top, and then sort by Alphabetical order.
         return filtered.sorted { lhs, rhs in
-            let lhsOverridden = provider.anySource(for: lhs) == .override
-            let rhsOverridden = provider.anySource(for: rhs) == .override
+            let lhsOverridden = provider.isOverridden(lhs, in: recon)
+            let rhsOverridden = provider.isOverridden(rhs, in: recon)
             if lhsOverridden != rhsOverridden {
                 return lhsOverridden
             }

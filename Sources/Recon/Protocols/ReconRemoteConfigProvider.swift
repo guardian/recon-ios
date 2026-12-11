@@ -50,6 +50,15 @@ extension ReconRemoteConfigProvider {
 
 extension ReconRemoteConfigProvider {
 
+    /// Whether `recon` holds an active override for `key` on this provider.
+    /// Reads only the given instance, so it works with isolated `Recon` instances.
+    public func isOverridden(
+        _ key: any ReconConfigKey,
+        in recon: Recon = .shared
+    ) -> Bool {
+        recon.overrides[Self.overrideIdentifier]?[key.rawKey] != nil
+    }
+
     /// Identifies this provider in Recon's override store.
     static var overrideIdentifier: String { String(describing: Self.self) }
 
@@ -61,11 +70,16 @@ extension ReconRemoteConfigProvider {
     /// Recon.shared.firebase.value(for:) comes from the .firebase accessor,
     /// not from this method.
     ///
-    /// - Parameter key: The key to read.
+    /// - Parameters:
+    ///   - key: The key to read.
+    ///   - recon: the target instance, defaults to `.shared`.
     /// - Returns: The served value as a ``ReconConfigValue`` (never nil; the
     ///   wrapper's stringValue may be nil if nothing has been fetched).
-    public func value(for key: Key) -> ReconConfigValue {
-        Recon.shared.overrideValue(for: key, provider: Self.self) ?? providerValue(for: key)
+    public func value(
+        for key: Key,
+        in recon: Recon = .shared
+    ) -> ReconConfigValue {
+        recon.overrideValue(for: key, provider: Self.self) ?? providerValue(for: key)
     }
 
     /// Type-erased ``value(for:)`` for use with any ReconConfigKey, e.g. from
@@ -78,10 +92,17 @@ extension ReconRemoteConfigProvider {
     }
 
     /// Where key's current value comes from.
+    /// 
+    /// - Parameters:
+    ///   - key: The key to read.
+    ///   - recon: the target instance, defaults to `.shared`.
     /// - Returns: .override if a local override is active, otherwise whatever
     ///   ``providerSource(for:)`` reports (.remote / .local).
-    public func source(for key: Key) -> ReconConfigSource {
-        Recon.shared.overrideValue(for: key, provider: Self.self) != nil ? .override : providerSource(for: key)
+    public func source(
+        for key: Key,
+        in recon: Recon = .shared
+    ) -> ReconConfigSource {
+        isOverridden(key, in: recon) ? .override : providerSource(for: key)
     }
 
     /// Type-erased ``source(for:)`` for use with any ReconConfigKey.
