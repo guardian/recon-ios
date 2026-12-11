@@ -27,10 +27,10 @@ public struct ReconConfigListView: View {
                 .frame(height: 20)
                 .listRowBackground(EmptyView())
                 ForEach(viewModel.displayedKeys, id: \.rawKey) { key in
-                    RemoteConfigListRow(key: key, provider: viewModel.provider, refreshTrigger: viewModel.overridesVersion)
+                    RemoteConfigListRow(key: key, provider: viewModel.provider, recon: viewModel.recon, refreshTrigger: viewModel.overridesVersion)
                         .disabled(authorised == false)
                         .swipeActions {
-                            if authorised && viewModel.provider?.anySource(for: key) == .override {
+                            if authorised && viewModel.provider?.isOverridden(for: key, in: viewModel.recon) {
                                 Button {
                                     viewModel.removeOverride(for: key)
                                 } label: {
@@ -97,6 +97,7 @@ struct RemoteConfigListRow: View {
     
     let key: any ReconConfigKey
     let provider: (any ReconRemoteConfigProvider)?
+    let recon: Recon
     /// Bumped by the parent when it changes an override, so the row re-reads the store.
     let refreshTrigger: Int
     @State private var value: String = "?"
@@ -119,7 +120,7 @@ struct RemoteConfigListRow: View {
                     Spacer()
                     if doOverride {
                         Button {
-                            provider?.setOverride(for: key, value: .init(text), in: .shared)
+                            provider?.setOverride(for: key, value: .init(text), in: recon)
                             isFocused = false
                             refresh()
                         } label: {
@@ -172,8 +173,8 @@ struct RemoteConfigListRow: View {
     }
     
     func refresh() {
-        self.value = provider?.anyValue(for: key)?.stringValue ?? "?"
-        self.source = provider?.anySource(for: key) ?? .local
+        self.value = provider?.anyValue(for: key, in: recon)?.stringValue ?? "?"
+        self.source = provider?.anySource(for: key, in: recon) ?? .local
         self.text = value
         self.cancelOverride = source == .override
         self.doOverride = false
