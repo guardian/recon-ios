@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 
 @MainActor
@@ -53,8 +54,8 @@ class ReconConfigListViewModel {
 
         // Prefer overriden flags to appear at the top, and then sort by Alphabetical order.
         return filtered.sorted { lhs, rhs in
-            let lhsOverridden = provider.isOverridden(lhs, in: recon)
-            let rhsOverridden = provider.isOverridden(rhs, in: recon)
+            let lhsOverridden = provider.isOverridden(for: lhs, in: recon)
+            let rhsOverridden = provider.isOverridden(for: rhs, in: recon)
             if lhsOverridden != rhsOverridden {
                 return lhsOverridden
             }

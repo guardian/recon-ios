@@ -53,7 +53,7 @@ extension ReconRemoteConfigProvider {
     /// Whether `recon` holds an active override for `key` on this provider.
     /// Reads only the given instance, so it works with isolated `Recon` instances.
     public func isOverridden(
-        _ key: any ReconConfigKey,
+        for key: any ReconConfigKey,
         in recon: Recon = .shared
     ) -> Bool {
         recon.overrides[Self.overrideIdentifier]?[key.rawKey] != nil
@@ -84,11 +84,17 @@ extension ReconRemoteConfigProvider {
 
     /// Type-erased ``value(for:)`` for use with any ReconConfigKey, e.g. from
     /// the debug UI where the key type isn't statically known.
+    /// - Parameters:
+    ///   - key: The key to read.
+    ///   - recon: the target instance, defaults to `.shared`.
     /// - Returns: The served value, or nil if key doesn't belong to this
     ///   provider.
-    public func anyValue(for key: any ReconConfigKey) -> ReconConfigValue? {
+    public func anyValue(
+        for key: any ReconConfigKey,
+        in recon: Recon = .shared
+    ) -> ReconConfigValue? {
         guard let typedKey = key as? Key else { return nil }
-        return value(for: typedKey) // now unambiguously calls the Key-typed method
+        return value(for: typedKey, in: recon) // now unambiguously calls the Key-typed method
     }
 
     /// Where key's current value comes from.
@@ -102,14 +108,20 @@ extension ReconRemoteConfigProvider {
         for key: Key,
         in recon: Recon = .shared
     ) -> ReconConfigSource {
-        isOverridden(key, in: recon) ? .override : providerSource(for: key)
+        isOverridden(for: key, in: recon) ? .override : providerSource(for: key)
     }
 
     /// Type-erased ``source(for:)`` for use with any ReconConfigKey.
+    /// - Parameters:
+    ///   - key: The key to read.
+    ///   - recon: the target instance, defaults to `.shared`.
     /// - Returns: The source, or nil if key doesn't belong to this provider.
-    public func anySource(for key: any ReconConfigKey) -> ReconConfigSource? {
+    public func anySource(
+        for key: any ReconConfigKey,
+        in recon: Recon = .shared
+    ) -> ReconConfigSource? {
         guard let typedKey = key as? Key else { return nil }
-        return source(for: typedKey) // calls the existing Key-typed method
+        return source(for: typedKey, in: recon) // calls the existing Key-typed method
     }
 
     public static var defaultValues: [String: String] {
