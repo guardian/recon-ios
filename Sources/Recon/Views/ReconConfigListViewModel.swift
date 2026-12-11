@@ -39,14 +39,17 @@ class ReconConfigListViewModel {
         overridesVersion += 1
     }
 
+    /// Filters the selected provider's keys by `searchText`, then orders overridden keys first
+    /// and the rest alphabetically by raw key. Returns `[]` if there is no selected provider.
     func sortedKeys(matching searchText: String) -> [any ReconConfigKey] {
         guard let provider else {
             return []
         }
 
-        let filtered: [any ReconConfigKey] = searchText.isEmpty
-            ? provider.allKeys
-            : provider.allKeys.filter { matches($0, searchText: searchText) }
+        let keys = provider.allKeys
+        let filtered = searchText.isEmpty
+            ? keys
+            : keys.filter { matches($0, searchText: searchText) }
 
         // Prefer overriden flags to appear at the top, and then sort by Alphabetical order.
         return filtered.sorted { lhs, rhs in

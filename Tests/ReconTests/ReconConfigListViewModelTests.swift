@@ -1,32 +1,39 @@
+import Foundation
 import Testing
 @testable import Recon
 
-@Suite(.serialized)
 @MainActor
-final class ReconConfigListViewModelTests {
-    private let recon = Recon.shared
-    private let provider = SortingProvider()
-    private let sut: ReconConfigListViewModel
+struct ReconConfigListViewModelTests {
 
-    init() async {
-        await recon.addRemoteConfigProvider(provider)
-        let sut = ReconConfigListViewModel()
-        sut.selectedProvider = provider.title
-        self.sut = sut
+    /// Builds a view model backed by an isolated `Recon` (own UserDefaults suite),
+    /// so tests never touch `Recon.shared` and are safe to run in any order or in parallel.
+    private func makeSUT(
+        overridden: [SortingKey] = [],
+        searchText: String = ""
+    ) -> ReconConfigListViewModel {
+        let suiteName = "ReconConfigListViewModelTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+
+        let provider = SortingProvider()
+        let recon = Recon(defaults: defaults, providers: [provider])
+        for key in overridden {
+            recon.addOverride(provider: provider, key: key, value: "overriddenValue")
+        }
+
+        let sut = ReconConfigListViewModel(recon: recon)
+        sut.searchText = searchText
+        return sut
     }
 
-    isolated deinit {
-        for key in SortingKey.allCases {
-            provider.removeOverride(for: key, in: recon)
-        }
-        recon.remoteConfigProviders.removeAll {
-            $0.title == provider.title
-        }
+    private func sortedRawKeys(_ sut: ReconConfigListViewModel) -> [String] {
+        sut.sortedKeys(matching: sut.searchText).map(\.rawKey)
     }
 
     // MARK: - search matches
 
     @Test func searchMatchesRawKeyAndCamelCaseName() {
+        let sut = makeSUT()
         let key = SortingKey.appleFlag
 
         // start of key
@@ -53,41 +60,52 @@ final class ReconConfigListViewModelTests {
 
     // MARK: - sorted keys
 
-    private func sortedRawKeys(matching searchText: String = "") -> [String] {
-        sut.sortedKeys(matching: searchText).map(\.rawKey)
-    }
-
     @Test func sortsAlphabeticallyByRawKey() {
-        #expect(sortedRawKeys() == ["apple_flag", "banana_flag", "cherry_flag", "date_flag"])
+        let sut = makeSUT()
+        #expect(sortedRawKeys(sut) == ["apple_flag", "banana_flag", "cherry_flag", "date_flag"])
     }
 
     @Test func overriddenKeysAppearFirstThenAlphabetical() {
-        provider.setOverride(for: SortingKey.dateFlag, value: "1", in: recon)
-        provider.setOverride(for: SortingKey.bananaFlag, value: "1", in: recon)
-        #expect(sortedRawKeys() == ["banana_flag", "date_flag", "apple_flag", "cherry_flag"])
+        let sut = makeSUT(overridden: [.dateFlag, .bananaFlag])
+        #expect(sortedRawKeys(sut) == ["banana_flag", "date_flag", "apple_flag", "cherry_flag"])
+    }
+
+    @Test func filteringKeepsOverriddenKeysFirst() {
+        let sut = makeSUT(overridden: [.dateFlag, .bananaFlag], searchText: "_flag")
+        #expect(sortedRawKeys(sut) == ["banana_flag", "date_flag", "apple_flag", "cherry_flag"])
     }
 
     @Test func filtersByRawKey() {
-        #expect(sortedRawKeys(matching: "banana_flag") == ["banana_flag"])
+        let sut = makeSUT(searchText: "banana_flag")
+        #expect(sortedRawKeys(sut) == ["banana_flag"])
     }
 
     @Test func filtersByCamelCaseName() {
-        #expect(sortedRawKeys(matching: "cherryFlag") == ["cherry_flag"])
+        let sut = makeSUT(searchText: "cherryFlag")
+        #expect(sortedRawKeys(sut) == ["cherry_flag"])
     }
 
     @Test func noMatchReturnsEmpty() {
-        #expect(sortedRawKeys(matching: "no_match").isEmpty)
+        let sut = makeSUT(searchText: "no_match")
+        #expect(sortedRawKeys(sut).isEmpty)
     }
 
     @Test func unknownProviderReturnsEmpty() {
+        let sut = makeSUT()
         sut.selectedProvider = "DoesNotExist"
-        #expect(sortedRawKeys().isEmpty)
+        #expect(sut.sortedKeys(matching: "").isEmpty)
+    }
+
+    @Test func removeOverrideAffectsOnlyItsOwnRecon() {
+        let sut = makeSUT(overridden: [.dateFlag])
+        sut.removeOverride(for: SortingKey.dateFlag)
+        #expect(sortedRawKeys(sut) == ["apple_flag", "banana_flag", "cherry_flag", "date_flag"])
     }
 }
 
 // MARK: - Helpers
 
-private enum SortingKey: String, CaseIterable, ReconConfigKey {
+private enum SortingKey: String, CaseIterable, Hashable, ReconConfigKey {
     // Note: purposefully not in alphabetical order
     case cherryFlag = "cherry_flag"
     case appleFlag = "apple_flag"
