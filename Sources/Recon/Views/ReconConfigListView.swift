@@ -2,47 +2,18 @@ import SwiftUI
 
 public struct ReconConfigListView: View {
     
-    let recon: Recon
-    
-    @State var selectedProvider: String
-    @State var searchText: String = ""
-    @State private var overridesVersion: Int = 0
-    @State private var displayedKeys: [any ReconConfigKey] = []
+    @State private var viewModel: ReconConfigListViewModel
     
     let authorised: Bool
     
-    var provider: (any ReconRemoteConfigProvider)? {
-        recon.remoteConfigProviders.first(where: { $0.title == selectedProvider })
-    }
-    
-    public init(recon: Recon = .shared, authorised: Bool = true) {
-        self.recon = recon
+    public init(
+        recon: Recon = .shared,
+        authorised: Bool = true
+    ) {
+        _viewModel = State(initialValue: ReconConfigListViewModel(recon: recon))
         self.authorised = authorised
-        if let firstProvider = recon.remoteConfigProviders.first {
-            self.selectedProvider = firstProvider.title
-        } else {
-            self.selectedProvider = ""
-        }
-    }
-    
-    func sortedKeys(matching searchText: String) -> [any ReconConfigKey] {
-        let filtered: [any ReconConfigKey] = searchText.isEmpty ? (provider?.allKeys ?? []) : (provider?.allKeys.filter({ $0.rawKey.contains(searchText) }) ?? [])
-        
-        // Prefer overriden flags to appear at the top, and then sort by Alphabetical order.
-        return filtered.sorted { lhs, rhs in
-            let lhsOverridden = provider?.anySource(for: lhs) == .override
-            let rhsOverridden = provider?.anySource(for: rhs) == .override
-            if lhsOverridden != rhsOverridden {
-                return lhsOverridden
-            }
-            return lhs.rawKey < rhs.rawKey
-        }
     }
 
-    func refreshOrder() {
-        displayedKeys = sortedKeys(matching: searchText)
-    }
-    
     public var body: some View {
         VStack {
             List {
@@ -55,14 +26,13 @@ public struct ReconConfigListView: View {
                 }
                 .frame(height: 20)
                 .listRowBackground(EmptyView())
-                ForEach(displayedKeys, id: \.rawKey) { key in
-                    RemoteConfigListRow(key: key, provider: provider, refreshTrigger: overridesVersion)
+                ForEach(viewModel.displayedKeys, id: \.rawKey) { key in
+                    RemoteConfigListRow(key: key, provider: viewModel.provider, recon: viewModel.recon, refreshTrigger: viewModel.overridesVersion)
                         .disabled(authorised == false)
                         .swipeActions {
-                            if authorised && provider?.anySource(for: key) == .override {
+                            if authorised && viewModel.provider?.isOverridden(for: key, in: viewModel.recon) {
                                 Button {
-                                    provider?.removeOverride(for: key, in: .shared)
-                                    overridesVersion += 1
+                                    viewModel.removeOverride(for: key)
                                 } label: {
                                     Label("Remove\nOverride", systemImage: "xmark")
                                 }
@@ -83,9 +53,7 @@ public struct ReconConfigListView: View {
                 .listRowBackground(EmptyView())
             }
             .refreshable {
-                await provider?.refresh()
-                overridesVersion += 1
-                refreshOrder()
+                await viewModel.refreshProvider()
             }
             .listSectionSpacing(10)
             .listSectionSpacing(.compact)
@@ -96,8 +64,8 @@ public struct ReconConfigListView: View {
                 Color.clear.frame(height: 50)
                     .background(.ultraThinMaterial)
                     .padding(.top, -10)
-                Picker("Provider", selection: $selectedProvider) {
-                    ForEach(Array(Set(recon.remoteConfigProviders.map { $0.title })).sorted(), id: \.self) { title in
+                Picker("Provider", selection: $viewModel.selectedProvider) {
+                    ForEach(viewModel.providerTitles, id: \.self) { title in
                         Text(title).tag(title)
                     }
                 }
@@ -107,26 +75,29 @@ public struct ReconConfigListView: View {
                 .padding([.horizontal])
             }
         }
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always))
+        .searchable(text: $viewModel.searchText, placement: .navigationBarDrawer(displayMode: .always))
         .textInputAutocapitalization(.never)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .onAppear {
-            refreshOrder()
+            viewModel.refreshOrder()
         }
-        .onChange(of: searchText) { _, _ in
-            refreshOrder()
+        .onChange(of: viewModel.searchText) { _, _ in
+            viewModel.refreshOrder()
         }
-        .onChange(of: selectedProvider) { _, _ in
-            refreshOrder()
+        .onChange(of: viewModel.selectedProvider) { _, _ in
+            viewModel.refreshOrder()
         }
     }
 }
+
+// MARK: - RemoteConfigListRow
 
 struct RemoteConfigListRow: View {
     
     let key: any ReconConfigKey
     let provider: (any ReconRemoteConfigProvider)?
+    let recon: Recon
     /// Bumped by the parent when it changes an override, so the row re-reads the store.
     let refreshTrigger: Int
     @State private var value: String = "?"
@@ -140,7 +111,7 @@ struct RemoteConfigListRow: View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 5) {
-                    Text(".\(caseName(for: key.rawKey))")
+                    Text(".\(key.caseName)")
                         .font(.system(size: 15))
                         .bold()
                         .lineLimit(1)
@@ -149,7 +120,7 @@ struct RemoteConfigListRow: View {
                     Spacer()
                     if doOverride {
                         Button {
-                            provider?.setOverride(for: key, value: .init(text), in: .shared)
+                            provider?.setOverride(for: key, value: .init(text), in: recon)
                             isFocused = false
                             refresh()
                         } label: {
@@ -202,8 +173,8 @@ struct RemoteConfigListRow: View {
     }
     
     func refresh() {
-        self.value = provider?.anyValue(for: key)?.stringValue ?? "?"
-        self.source = provider?.anySource(for: key) ?? .local
+        self.value = provider?.anyValue(for: key, in: recon)?.stringValue ?? "?"
+        self.source = provider?.anySource(for: key, in: recon) ?? .local
         self.text = value
         self.cancelOverride = source == .override
         self.doOverride = false
@@ -222,13 +193,9 @@ struct RemoteConfigListRow: View {
                     .opacity(source == .override ? 1.0 : 0.1)
             }
     }
-    
-    func caseName(for key: String) -> String {
-        let parts = key.split(separator: "_")
-        guard let first = parts.first else { return "" }
-        return parts.dropFirst().reduce(String(first)) { $0 + $1.prefix(1).uppercased() + $1.dropFirst() }
-    }
 }
+
+// MARK: - Previews
 
 fileprivate struct PreviewConfigProvider: ReconRemoteConfigProvider {
     

@@ -20,9 +20,15 @@ public final class Recon {
     /// of the provider's value and `source(for:)` reports `.override`.
     var overrides: [String: [String: String]]
 
-    private init() {
-        self.remoteConfigProviders = []
-        self.overrides = UserDefaults.standard.dictionary(forKey: Self.overridesDefaultsKey) as? [String: [String: String]] ?? [:]
+    let defaults: UserDefaults
+
+    init(
+        defaults: UserDefaults = .standard,
+        providers: [any ReconRemoteConfigProvider] = []
+    ) {
+        self.defaults = defaults
+        self.remoteConfigProviders = providers
+        self.overrides = defaults.dictionary(forKey: Self.overridesDefaultsKey) as? [String: [String: String]] ?? [:]
     }
 
     /// Refreshes remote configs for all providers and sets Recon's ready status by setting `isEnabled = true`.
