@@ -1,0 +1,45 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1" # At 06:00 AM, every monday
+
+jobs:
+  analyze:
+    name: Analyze (swift)
+    runs-on: macos-latest
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: swift
+          build-mode: manual
+
+      # Build for iOS: the package only declares an iOS platform, so the
+      # macOS build that autobuild runs (`swift build`) fails on dependencies.
+      - name: Build
+        run: |
+          xcodebuild build \
+            -scheme Recon \
+            -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64
+
+      # recon-keygen is a separate executable.
+      - name: Build recon-keygen
+        run: swift build --product recon-keygen
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:swift"
